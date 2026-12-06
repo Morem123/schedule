@@ -1,0 +1,43 @@
+name: Обновить расписание
+
+on:
+  schedule:
+    # каждый день в 03:00 UTC (06:00 по Волгограду)
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/build-schedule.mjs"
+      - ".github/workflows/update-schedule.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Установить xlsx
+        run: npm install xlsx --no-save --no-audit --no-fund
+
+      - name: Собрать расписание
+        run: node scripts/build-schedule.mjs
+
+      - name: Закоммитить изменения
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/schedule.json data/schedule.js data/2-kurs.xlsx
+          if git diff --staged --quiet; then
+            echo "Расписание не изменилось — коммит не нужен"
+          else
+            git commit -m "chore: обновлено расписание"
+            git push
+          fi
