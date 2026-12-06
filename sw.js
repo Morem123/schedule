@@ -38,7 +38,9 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(req)
+    // cache: "no-cache" — сверяемся с сервером, а не берём 10-минутную
+    // копию из кеша браузера (GitHub Pages отдаёт max-age=600)
+    fetch(req, { cache: "no-cache" })
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => {});
