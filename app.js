@@ -71,6 +71,7 @@
   let selected = 0; // индекс в DAY_ORDER
   let manualDay = false;
   let arrivalsByStop = {};
+  let transportState = "idle"; // idle | ok | err
   let socket = null;
   let pending = false;
 
@@ -144,9 +145,9 @@
     if (total < 1) return "меньше минуты";
     const h = Math.floor(total / 60);
     const m = total % 60;
-    if (h && m) return `${h}ч ${m}м`;
-    if (h) return `${h}ч`;
-    return `${m}м`;
+    if (h && m) return `${h} ч ${m} мин`;
+    if (h) return `${h} ч`;
+    return `${m} мин`;
   }
 
   function lessonsFor(dayKey) {
@@ -348,9 +349,21 @@
 
   // ── Транспорт ─────────────────────────────────────────────────────────────
   function setLive(state, text) {
+    transportState = state || "idle";
     liveEl.classList.remove("ok", "err");
     if (state) liveEl.classList.add(state);
     liveText.textContent = text;
+  }
+
+  // Что писать в пустой остановке: ночью автобусов просто нет,
+  // а не «нет данных» — иначе выглядит как поломка.
+  function emptyArrivalsText() {
+    if (transportState === "idle") return "подключаюсь…";
+    if (transportState === "err") return "нет данных";
+    const hour = getNow().getHours();
+    if (hour >= 22) return "автобусы уже не ходят";
+    if (hour < 6) return "автобусы ещё не ходят";
+    return widgetMode ? "нет данных" : "нет данных о прибытии";
   }
 
   function busIcon() {
@@ -566,7 +579,7 @@
       const rows = el("div", "arrivals");
       if (!list.length) {
         const row = el("div", "arrival secondary");
-        row.append(el("span", "eta muted", widgetMode ? "нет данных" : "нет данных о прибытии"));
+        row.append(el("span", "eta muted", emptyArrivalsText()));
         rows.append(row);
       } else {
         list.forEach((a, index) => {
