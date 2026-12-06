@@ -66,6 +66,8 @@
   const groupName = $("groupName");
   const refreshBtn = $("refreshBtn");
 
+  const widgetMode = document.body.classList.contains("widget");
+
   let selected = 0; // индекс в DAY_ORDER
   let manualDay = false;
   let arrivalsByStop = {};
@@ -101,6 +103,18 @@
     if (idx >= 0 && idx < DAY_ORDER.length) {
       selected = idx;
       manualDay = true;
+    }
+  }
+
+  // ?stop=home | college | <id> — жёстко выбрать остановку (для виджета)
+  let forcedStopId = null;
+  const forcedStop = params.get("stop");
+  if (forcedStop) {
+    const byName = { home: 0, college: 1 }[forcedStop];
+    if (byName != null) forcedStopId = STOPS[byName].id;
+    else {
+      const match = STOPS.find((s) => String(s.id) === forcedStop);
+      if (match) forcedStopId = match.id;
     }
   }
 
@@ -413,6 +427,13 @@
     geoBar.classList.toggle("near", geoMode === "auto" && !!near);
     geoToggle.hidden = false;
 
+    if (forcedStopId != null) {
+      const stop = STOPS.find((s) => s.id === forcedStopId);
+      geoText.textContent = `остановка: ${stop ? stop.name : "выбрана вручную"}`;
+      geoToggle.hidden = true;
+      return;
+    }
+
     if (geoMode === "all") {
       geoText.textContent = "показаны обе остановки";
       geoToggle.textContent = "только рядом";
@@ -493,7 +514,12 @@
     } catch {
       /* ignore */
     }
-    if (mode === "auto" && geoState !== "ok" && geoState !== "denied") {
+    if (
+      mode === "auto" &&
+      forcedStopId == null &&
+      geoState !== "ok" &&
+      geoState !== "denied"
+    ) {
       startGeoWatch();
     } else {
       if (mode === "all" && geoWatchId != null) {
@@ -509,8 +535,15 @@
     const now = Date.now();
     stopBlocksEl.innerHTML = "";
 
-    const onlyNear = geoMode === "auto" && nearStopId != null;
-    const visible = onlyNear ? STOPS.filter((s) => s.id === nearStopId) : STOPS;
+    let visible = STOPS;
+    if (forcedStopId != null) {
+      visible = STOPS.filter((s) => s.id === forcedStopId);
+    } else if (geoMode === "auto" && nearStopId != null) {
+      visible = STOPS.filter((s) => s.id === nearStopId);
+    }
+    const onlyNear = forcedStopId == null && geoMode === "auto" && nearStopId != null;
+    // в виджете на высоком слоте влезает два автобуса, на низком — один
+    const limit = widgetMode ? (window.innerHeight >= 300 ? 2 : 1) : MAX_ARRIVALS;
 
     for (const stop of visible) {
       const block = el("div", "stop-block");
@@ -528,12 +561,12 @@
       const list = (arrivalsByStop[stop.id] || [])
         .filter((a) => a.ts > now - 30_000)
         .sort((a, b) => a.ts - b.ts)
-        .slice(0, MAX_ARRIVALS);
+        .slice(0, limit);
 
       const rows = el("div", "arrivals");
       if (!list.length) {
         const row = el("div", "arrival secondary");
-        row.append(el("span", "eta muted", "нет данных о прибытии"));
+        row.append(el("span", "eta muted", widgetMode ? "нет данных" : "нет данных о прибытии"));
         rows.append(row);
       } else {
         list.forEach((a, index) => {
@@ -546,18 +579,24 @@
           row.append(ico);
 
           row.append(el("span", "route", a.route));
-          row.append(
-            el(
-              "span",
-              "eta",
-              index === 0
-                ? mins <= 0
-                  ? "сейчас"
-                  : `через ${mins} мин.`
-                : `${mins} мин.`
-            )
-          );
-          row.append(el("span", "at", `(${a.label})`));
+          if (widgetMode) {
+            // виджет — это снимок экрана, он обновляется раз в 15–30 минут.
+            // Поэтому показываем точное время прибытия, а не «через N мин».
+            row.append(el("span", "eta", a.label));
+          } else {
+            row.append(
+              el(
+                "span",
+                "eta",
+                index === 0
+                  ? mins <= 0
+                    ? "сейчас"
+                    : `через ${mins} мин.`
+                  : `${mins} мин.`
+              )
+            );
+            row.append(el("span", "at", `(${a.label})`));
+          }
           rows.append(row);
         });
       }
@@ -641,7 +680,7 @@
   renderAll();
   renderStopBlocks();
   updateGeoBar();
-  if (geoMode === "auto") startGeoWatch();
+  if (geoMode === "auto" && forcedStopId == null && !widgetMode) startGeoWatch();
   setInterval(() => {
     renderAll();
     renderStopBlocks();
@@ -656,7 +695,13 @@
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && geoMode === "auto" && geoState !== "denied") {
+    if (
+      !document.hidden &&
+      geoMode === "auto" &&
+      geoState !== "denied" &&
+      forcedStopId == null &&
+      !widgetMode
+    ) {
       startGeoWatch();
     }
   });
@@ -674,11 +719,12 @@
       onGeoPosition({ coords: { latitude: lat, longitude: lon } });
     },
     getGeo() {
-      return { mode: geoMode, state: geoState, nearStopId };
+      return { mode: geoMode, state: geoState, nearStopId, forcedStopId };
     },
   };
 
-  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  // виджету service worker не нужен: он всегда должен тянуть свежие данные
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http") && !widgetMode) {
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     });

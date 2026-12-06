@@ -1,7 +1,8 @@
-const CACHE = "vpk-widget-v3";
+const CACHE = "vpk-widget-v4";
 const SHELL = [
   "./",
   "./index.html",
+  "./widget.html",
   "./styles.css",
   "./app.js",
   "./data/schedule.js",
