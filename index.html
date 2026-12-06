@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Расписание · 2ТЭРПб-2</title>
+    <meta name="theme-color" content="#0e0f11" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="card">
+      <div class="topline">
+        <span id="groupName">2ТЭРПб-2</span>
+        <span>·</span>
+        <span id="todayLabel">сегодня</span>
+        <span class="grow"></span>
+        <button class="icon-btn" id="refreshBtn" type="button" aria-label="Обновить транспорт" title="Обновить">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <path d="M21 3v6h-6" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="status" id="status">
+        <span class="dot"></span>
+        <span id="statusText">Загрузка…</span>
+        <span class="right" id="statusRight"></span>
+      </div>
+
+      <div class="days" id="days"></div>
+      <div class="lessons" id="lessons"></div>
+
+      <section class="transport">
+        <div class="geo-bar" id="geoBar">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+            <circle cx="12" cy="10" r="3" />
+          </svg>
+          <span id="geoText">определяю геопозицию…</span>
+          <button class="geo-toggle" id="geoToggle" type="button">показать обе</button>
+        </div>
+        <div id="stopBlocks">
+          <div class="arrival"><span class="eta">подключаюсь…</span></div>
+        </div>
+        <div class="meta">
+          <span class="live" id="live"><i></i><span id="liveText">подключаюсь…</span></span>
+          <span id="updatedAt"></span>
+        </div>
+      </section>
+    </main>
+
+    <script src="./vendor/socket.io.js"></script>
+    <script src="./data/schedule.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
