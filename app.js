@@ -395,17 +395,35 @@
     return svg;
   }
 
+  // Bustime отдаёт время прибытия подписью «13:26», а unix-поле tt у него
+  // врёт на 4 часа (у Волгограда в базе неправильный часовой пояс).
+  // Поэтому считаем время по подписи, а tt берём только как запасной вариант.
+  function arrivalTs(label, nowMs) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(label || "").trim());
+    if (!m) return null;
+    const d = new Date(nowMs);
+    d.setHours(Number(m[1]), Number(m[2]), 0, 0);
+    let ts = d.getTime();
+    // «00:15» в половине первого ночи — это уже завтра
+    if (ts < nowMs - 6 * 3600 * 1000) ts += 24 * 3600 * 1000;
+    return ts;
+  }
+
   function collectArrivals(stop) {
-    const nowSec = Date.now() / 1000;
+    const nowMs = Date.now();
     const found = [];
     for (const item of stop.data || []) {
       const route = String(item.n || "").trim();
       if (!route) continue;
-      if (item.t && item.tt && item.tt > nowSec) {
-        found.push({ route, ts: item.tt * 1000, label: item.t });
-      }
-      if (item.t2 && item.t2t && item.t2t > nowSec) {
-        found.push({ route, ts: item.t2t * 1000, label: item.t2 });
+      for (const [label, unix] of [
+        [item.t, item.tt],
+        [item.t2, item.t2t],
+      ]) {
+        if (!label && !unix) continue;
+        const ts = arrivalTs(label, nowMs) ?? (unix ? unix * 1000 : null);
+        if (ts == null || ts <= nowMs - 60_000) continue;
+        const d = new Date(ts);
+        found.push({ route, ts, label: label || `${pad(d.getHours())}:${pad(d.getMinutes())}` });
       }
     }
     found.sort((a, b) => a.ts - b.ts);
