@@ -21,10 +21,22 @@
       lat: 48.6071148,
       lon: 44.4220952,
     },
+    {
+      // 3202296 — платформа у ТЦ Космос в сторону дома (55 идёт через
+      // пр-кт Героев Сталинграда). 3202352 — противоположная сторона.
+      id: 3202296,
+      name: "ТЦ Космос",
+      dir: "→ пр-кт Героев Сталинграда",
+      lat: 48.604901,
+      lon: 44.428209,
+    },
   ];
   const MAX_ARRIVALS = 2;
   // если до остановки ближе этого радиуса — считаем, что ты на ней
   const GEO_RADIUS_M = 2000;
+  // в этом радиусе показываем не одну ближайшую, а все остановки
+  // (колледж и ТЦ Космос стоят в ~500 м друг от друга)
+  const NEAR_LIST_M = 900;
   const GEO_KEY = "vpk-widget-geo-mode";
   const BUSTI_URL = "https://ru.busti.me";
   const REFRESH_MS = 30_000;
@@ -86,6 +98,8 @@
   }
   let geoState = "idle"; // idle | pending | ok | denied | error | unsupported
   let nearStopId = null;
+  // остановки, которые показываем в авторежиме (все в радиусе NEAR_LIST_M)
+  let nearStops = [];
   let geoWatchId = null;
 
   // ?now=11:30 или ?now=2026-12-07T11:30 — только для проверки вида
@@ -113,7 +127,7 @@
   let forcedStopId = null;
   const forcedStop = params.get("stop");
   if (forcedStop) {
-    const byName = { home: 0, college: 1 }[forcedStop];
+    const byName = { home: 0, college: 1, kosmos: 2 }[forcedStop];
     if (byName != null) forcedStopId = STOPS[byName].id;
     else {
       const match = STOPS.find((s) => String(s.id) === forcedStop);
@@ -446,15 +460,6 @@
     return 2 * R * Math.asin(Math.sqrt(a));
   }
 
-  function nearestStop(lat, lon) {
-    let best = null;
-    for (const stop of STOPS) {
-      const dist = distanceMeters(lat, lon, stop.lat, stop.lon);
-      if (!best || dist < best.dist) best = { stop, dist };
-    }
-    return best;
-  }
-
   function updateGeoBar() {
     const near = STOPS.find((s) => s.id === nearStopId) || null;
     geoBar.classList.toggle("near", geoMode === "auto" && !!near);
@@ -468,7 +473,7 @@
     }
 
     if (geoMode === "all") {
-      geoText.textContent = "показаны обе остановки";
+      geoText.textContent = "показаны все остановки";
       geoToggle.textContent = "только рядом";
       return;
     }
@@ -481,25 +486,37 @@
       geoToggle.hidden = true;
     } else if (geoState === "error") {
       geoText.textContent = "не удалось определить геопозицию";
-      geoToggle.textContent = "показать обе";
+      geoToggle.textContent = "показать все";
     } else if (near) {
-      geoText.textContent = `вы у остановки «${near.name}»`;
-      geoToggle.textContent = "показать обе";
+      geoText.textContent =
+        nearStops.length > 1
+          ? `рядом ${nearStops.length} остановки`
+          : `вы у остановки «${near.name}»`;
+      geoToggle.textContent = "показать все";
     } else if (geoState === "ok") {
-      geoText.textContent = "вы далеко от остановок — показываю обе";
-      geoToggle.textContent = "показать обе";
+      geoText.textContent = "вы далеко от остановок — показываю все";
+      geoToggle.textContent = "показать все";
     } else {
       geoText.textContent = "определяю геопозицию…";
-      geoToggle.textContent = "показать обе";
+      geoToggle.textContent = "показать все";
     }
   }
 
   function onGeoPosition(pos) {
     geoState = "ok";
     const { latitude, longitude } = pos.coords;
-    const best = nearestStop(latitude, longitude);
-    const next = best && best.dist <= GEO_RADIUS_M ? best.stop.id : null;
+    const scored = STOPS.map((stop) => ({
+      stop,
+      dist: distanceMeters(latitude, longitude, stop.lat, stop.lon),
+    })).sort((a, b) => a.dist - b.dist);
 
+    const best = scored[0] || null;
+    const inZone = best && best.dist <= GEO_RADIUS_M;
+    // рядом может быть несколько остановок (колледж и ТЦ Космос) — показываем все
+    nearStops = inZone ? scored.filter((x) => x.dist <= NEAR_LIST_M) : [];
+    if (inZone && !nearStops.length) nearStops = [best];
+
+    const next = inZone ? best.stop.id : null;
     if (next !== nearStopId) {
       nearStopId = next;
       renderStopBlocks();
@@ -518,6 +535,7 @@
       geoWatchId = null;
     }
     nearStopId = null;
+    nearStops = [];
     renderStopBlocks();
     updateGeoBar();
   }
@@ -526,6 +544,7 @@
     if (!window.isSecureContext || !("geolocation" in navigator)) {
       geoState = "unsupported";
       nearStopId = null;
+      nearStops = [];
       renderStopBlocks();
       updateGeoBar();
       return;
@@ -571,10 +590,13 @@
     let visible = STOPS;
     if (forcedStopId != null) {
       visible = STOPS.filter((s) => s.id === forcedStopId);
-    } else if (geoMode === "auto" && nearStopId != null) {
-      visible = STOPS.filter((s) => s.id === nearStopId);
+    } else if (geoMode === "auto" && nearStops.length) {
+      // порядок — от ближайшей остановки к дальней
+      const order = nearStops.map((x) => x.stop.id);
+      visible = STOPS.filter((s) => order.includes(s.id)).sort(
+        (a, b) => order.indexOf(a.id) - order.indexOf(b.id)
+      );
     }
-    const onlyNear = forcedStopId == null && geoMode === "auto" && nearStopId != null;
     // в виджете на высоком слоте влезает два автобуса, на низком — один
     const limit = widgetMode ? (window.innerHeight >= 300 ? 2 : 1) : MAX_ARRIVALS;
 
@@ -586,9 +608,19 @@
       headIcon.append(busIcon());
       const headText = el("div", "stop-text");
       headText.append(el("span", "stop-name", stop.name));
-      if (stop.dir) headText.append(el("span", "stop-dir", stop.dir));
+      if (stop.dir) {
+        // у второй остановки рядом показываем, сколько до неё идти
+        const info = nearStops.find((x) => x.stop.id === stop.id);
+        const far =
+          info && nearStops.length > 1 && stop.id !== nearStopId
+            ? ` · ≈${Math.round(info.dist / 50) * 50} м`
+            : "";
+        headText.append(el("span", "stop-dir", stop.dir + far));
+      }
       head.append(headIcon, headText);
-      if (onlyNear) head.append(el("span", "stop-here", "вы здесь"));
+      if (forcedStopId == null && geoMode === "auto" && nearStopId === stop.id) {
+        head.append(el("span", "stop-here", "вы здесь"));
+      }
       block.append(head);
 
       const list = (arrivalsByStop[stop.id] || [])
