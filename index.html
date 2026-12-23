@@ -19,7 +19,15 @@
   <body>
     <main class="card">
       <div class="topline">
-        <span id="groupName">2ТЭРПб-2</span>
+        <div class="group-wrap">
+          <button class="group-btn" id="groupBtn" type="button" aria-haspopup="listbox" aria-expanded="false" title="Выбрать группу">
+            <span id="groupName">2ТЭРПб-2</span>
+            <svg class="group-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+          <div class="group-menu" id="groupMenu" role="listbox" aria-label="Группа" hidden></div>
+        </div>
         <span>·</span>
         <span id="todayLabel">сегодня</span>
         <span class="grow"></span>

@@ -62,6 +62,15 @@
   ];
 
   const data = window.SCHEDULE;
+  // Группы: новый формат — data.groups[], старый — одна группа в data.days
+  const groups = (() => {
+    if (!data) return [];
+    if (Array.isArray(data.groups) && data.groups.length) return data.groups;
+    if (data.days) return [{ group: data.group || "Расписание", days: data.days }];
+    return [];
+  })();
+  const GROUP_KEY = "vpk-widget-group";
+  let groupIndex = 0;
   const $ = (id) => document.getElementById(id);
 
   const statusEl = $("status");
@@ -78,6 +87,8 @@
   const updatedAt = $("updatedAt");
   const todayLabel = $("todayLabel");
   const groupName = $("groupName");
+  const groupBtn = $("groupBtn");
+  const groupMenu = $("groupMenu");
   const refreshBtn = $("refreshBtn");
 
   const widgetMode = document.body.classList.contains("widget");
@@ -121,6 +132,28 @@
       selected = idx;
       manualDay = true;
     }
+  }
+
+  // ?group=2ЮРк-2 — выбрать группу с URL, иначе берём сохранённую
+  const normGroup = (s) =>
+    String(s || "")
+      .toLowerCase()
+      .replace(/ё/g, "е")
+      .replace(/[\s-]+/g, "");
+  if (params.get("group")) {
+    const i = groups.findIndex((g) => normGroup(g.group) === normGroup(params.get("group")));
+    if (i >= 0) groupIndex = i;
+  } else {
+    try {
+      const saved = localStorage.getItem(GROUP_KEY);
+      const i = groups.findIndex((g) => g.group === saved);
+      if (i >= 0) groupIndex = i;
+    } catch {
+      /* localStorage может быть недоступен */
+    }
+  }
+  function currentGroup() {
+    return groups[groupIndex] || null;
   }
 
   // ?stop=home | college | <id> — жёстко выбрать остановку (для виджета)
@@ -167,7 +200,8 @@
   }
 
   function lessonsFor(dayKey) {
-    return (data && data.days && data.days[dayKey]) || [];
+    const g = currentGroup();
+    return (g && g.days && g.days[dayKey]) || [];
   }
 
   function mondayOf(date) {
@@ -329,12 +363,55 @@
     });
   }
 
+  // ── Выбор группы ──────────────────────────────────────────────────────────
+  function renderGroupMenu() {
+    if (!groupMenu) return;
+    groupMenu.innerHTML = "";
+    groups.forEach((g, index) => {
+      const item = el("button", "group-item");
+      item.type = "button";
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", index === groupIndex ? "true" : "false");
+      if (index === groupIndex) item.classList.add("active");
+      item.append(el("span", "group-item-name", g.group));
+      if (index === groupIndex) item.append(el("span", "group-item-check", "✓"));
+      item.addEventListener("click", () => selectGroup(index));
+      groupMenu.append(item);
+    });
+  }
+
+  function openGroupMenu(open) {
+    if (!groupMenu || !groupBtn) return;
+    const next = open == null ? groupMenu.hidden : open;
+    if (next) renderGroupMenu();
+    groupMenu.hidden = !next;
+    groupBtn.setAttribute("aria-expanded", next ? "true" : "false");
+    groupBtn.classList.toggle("open", next);
+  }
+
+  function selectGroup(index) {
+    if (index < 0 || index >= groups.length) return;
+    groupIndex = index;
+    try {
+      localStorage.setItem(GROUP_KEY, groups[index].group);
+    } catch {
+      /* localStorage может быть недоступен */
+    }
+    // для новой группы показываем её ближайший учебный день
+    manualDay = false;
+    openGroupMenu(false);
+    renderAll();
+  }
+
   function renderTopline(now) {
-    if (!data) {
+    const group = currentGroup();
+    if (!group) {
       groupName.textContent = "нет данных";
       return;
     }
-    groupName.textContent = data.group || "";
+    groupName.textContent = group.group;
+    const title = `Расписание · ${group.group}`;
+    if (document.title !== title) document.title = title;
     const today = new Date(now);
     const selectedDate = dateForDayIndex(selected, now);
     if (sameDate(selectedDate, today)) {
@@ -755,6 +832,25 @@
     requestArrivals();
   });
 
+  if (groupBtn && groupMenu) {
+    if (groups.length < 2) {
+      groupBtn.disabled = true;
+      groupBtn.classList.add("single");
+    }
+    groupBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openGroupMenu(groupMenu.hidden);
+    });
+    document.addEventListener("click", (event) => {
+      if (groupMenu.hidden) return;
+      if (groupBtn.contains(event.target) || groupMenu.contains(event.target)) return;
+      openGroupMenu(false);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") openGroupMenu(false);
+    });
+  }
+
   geoToggle.addEventListener("click", () => {
     setGeoMode(geoMode === "auto" ? "all" : "auto");
   });
@@ -782,6 +878,11 @@
     },
     setPosition(lat, lon) {
       onGeoPosition({ coords: { latitude: lat, longitude: lon } });
+    },
+    setGroup(name) {
+      const i = groups.findIndex((g) => normGroup(g.group) === normGroup(name));
+      if (i >= 0) selectGroup(i);
+      return currentGroup() ? currentGroup().group : null;
     },
     getGeo() {
       return { mode: geoMode, state: geoState, nearStopId, forcedStopId };
