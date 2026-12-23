@@ -9,7 +9,8 @@ const require = createRequire(import.meta.url);
 const XLSX = require("xlsx");
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const GROUP = "2ТЭРПб-2";
+// какие группы вытаскиваем из таблицы (порядок = порядок в меню приложения)
+const GROUPS = ["2ТЭРПб-2", "2ЮРк-2"];
 const COURSE = 2;
 const SOURCE = `https://vpkver.ru/${COURSE}-kurs.xlsx`;
 const CACHE = path.join(ROOT, "data", `${COURSE}-kurs.xlsx`);
@@ -68,11 +69,11 @@ function splitLesson(raw) {
   return { subject: subject || text, teacher };
 }
 
-function build(rows) {
-  const header = rows[0] || [];
-  const norm = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, "");
-  const groupCol = header.findIndex((c) => norm(c) === norm(GROUP));
-  if (groupCol < 0) throw new Error(`Группа ${GROUP} не найдена в шапке`);
+const norm = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, "");
+
+function buildGroup(rows, header, groupName) {
+  const groupCol = header.findIndex((c) => norm(c) === norm(groupName));
+  if (groupCol < 0) throw new Error(`Группа ${groupName} не найдена в шапке`);
   const roomCol = groupCol + 1;
 
   const days = {};
@@ -107,15 +108,20 @@ function build(rows) {
 
   for (const key of Object.keys(days)) days[key].sort((a, b) => a.pair - b.pair);
 
+  // название берём из шапки таблицы — как его пишет колледж
+  return { group: String(header[groupCol]).trim(), days };
+}
+
+function build(rows) {
+  const header = rows[0] || [];
   return {
-    group: GROUP,
     course: COURSE,
     source: SOURCE,
     updated: new Date().toISOString(),
     times: Object.fromEntries(
       Object.values(TIMES).map(([pair, start, end]) => [pair, { start, end }])
     ),
-    days,
+    groups: GROUPS.map((name) => buildGroup(rows, header, name)),
   };
 }
 
@@ -129,7 +135,7 @@ const data = build(rows);
 try {
   const prev = JSON.parse(fs.readFileSync(OUT, "utf8"));
   const same =
-    JSON.stringify(prev.days) === JSON.stringify(data.days) &&
+    JSON.stringify(prev.groups) === JSON.stringify(data.groups) &&
     JSON.stringify(prev.times) === JSON.stringify(data.times);
   if (same && prev.updated) data.updated = prev.updated;
 } catch {
@@ -144,8 +150,16 @@ fs.writeFileSync(
   "utf8"
 );
 
-const total = Object.values(data.days).reduce((n, list) => n + list.length, 0);
-console.log(`Готово: ${data.group}, ${total} занятий -> ${path.relative(ROOT, OUT)}`);
-for (const [day, list] of Object.entries(data.days)) {
-  console.log(` ${day}: ${list.map((l) => l.pair).join(", ") || "—"}`);
+const total = data.groups.reduce(
+  (n, g) => n + Object.values(g.days).reduce((m, list) => m + list.length, 0),
+  0
+);
+console.log(
+  `Готово: ${data.groups.map((g) => g.group).join(", ")}, ${total} занятий -> ${path.relative(ROOT, OUT)}`
+);
+for (const g of data.groups) {
+  console.log(` ${g.group}:`);
+  for (const [day, list] of Object.entries(g.days)) {
+    console.log(`   ${day}: ${list.map((l) => l.pair).join(", ") || "—"}`);
+  }
 }
